@@ -85,7 +85,9 @@ See [`examples/complete`](examples/complete/main.tf) for the full surface (gp3 +
 - **`publicly_accessible`** — validation **refuses** `true`. RDS in fintech must be VPC-internal only.
 - **`backup_retention_period = 7`** — RBI / SEBI floor. Increase up to 35 (the AWS max) for stricter audit retention.
 - **`performance_insights_enabled = true`** with 7-day free retention.
-- **Tags**: every taggable resource gets `ManagedBy = "terraform"` and `Module = "terraform-aws-rds"` merged with `var.tags`.
+- **`create_parameter_group = true`** — a managed parameter group locks TLS on (`rds.force_ssl = 1` for PostgreSQL, `require_secure_transport = 1` for MySQL / MariaDB). The family is derived from `engine` + `engine_version` unless `parameter_group_family` is set. To bring your own group, set `create_parameter_group = false` and pass `parameter_group_name`; `check "tls_enforcement"` warns if you pass neither.
+- **`replica_count = 0`** — set 1-5 for same-region read replicas (`<identifier>-replica-N`) that inherit encryption, parameter group, networking and monitoring from the primary.
+- **Tags**: every taggable resource gets `ManagedBy = "devotica-terraform"` and `Module = "terraform-aws-rds"` merged over `var.tags`; callers cannot override them.
 
 ## How this fits the Devotica catalog
 
@@ -318,20 +320,21 @@ module "rds" {
 ## Requirements
 
 | Name | Version |
-|------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.6.0, < 2.0.0 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | ~> 6.44 |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.44, < 7.0 |
 | <a name="requirement_random"></a> [random](#requirement\_random) | ~> 3.6 |
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | ~> 6.44 |
-| <a name="provider_random"></a> [random](#provider\_random) | ~> 3.6 |
+| ---- | ------- |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | 6.75.0 |
+| <a name="provider_random"></a> [random](#provider\_random) | 3.9.1 |
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
+| [aws_db_instance.replica](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance) | resource |
 | [aws_db_instance.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_instance) | resource |
 | [aws_db_parameter_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/db_parameter_group) | resource |
 | [aws_iam_role.enhanced_monitoring](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
@@ -340,7 +343,7 @@ module "rds" {
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_db_subnet_group_name"></a> [db\_subnet\_group\_name](#input\_db\_subnet\_group\_name) | Name of an existing DB subnet group (caller-supplied). The subnet group's subnets must be in at least two AZs. | `string` | n/a | yes |
 | <a name="input_identifier"></a> [identifier](#input\_identifier) | DB instance identifier. Globally unique within the account/region. Used for the resource name and (when manage\_master\_user\_password = true) the AWS-managed secret's path. | `string` | n/a | yes |
 | <a name="input_instance_class"></a> [instance\_class](#input\_instance\_class) | RDS instance class (e.g. db.t4g.medium for dev, db.m7g.large for prod). See AWS docs for the full list. | `string` | n/a | yes |
@@ -352,11 +355,13 @@ module "rds" {
 | <a name="input_backup_retention_period"></a> [backup\_retention\_period](#input\_backup\_retention\_period) | Days to retain automated backups. RBI / SEBI mandate at least 7; many fintechs go to 35 (the AWS max) for transaction-audit needs. | `number` | `7` | no |
 | <a name="input_backup_window"></a> [backup\_window](#input\_backup\_window) | Preferred UTC backup window (hh24:mi-hh24:mi). Pick a low-traffic window. Default is 18:00-19:00 UTC (23:30-00:30 IST). | `string` | `"18:00-19:00"` | no |
 | <a name="input_copy_tags_to_snapshot"></a> [copy\_tags\_to\_snapshot](#input\_copy\_tags\_to\_snapshot) | Whether automated backups inherit instance tags. Recommended — the tag set is how cost allocation + DR runbooks identify backups. | `bool` | `true` | no |
+| <a name="input_create_parameter_group"></a> [create\_parameter\_group](#input\_create\_parameter\_group) | Create a managed parameter group that enforces TLS (rds.force\_ssl=1 for PostgreSQL, require\_secure\_transport=1 for MySQL/MariaDB). Set false only to bring your own parameter group via parameter\_group\_name. | `bool` | `true` | no |
 | <a name="input_db_name"></a> [db\_name](#input\_db\_name) | Name of the initial database to create. Empty string skips the create-database step. | `string` | `""` | no |
 | <a name="input_deletion_protection"></a> [deletion\_protection](#input\_deletion\_protection) | Block `terraform destroy` and AWS-console delete on this instance. True by default for fintech (the cost of accidental deletion >>> the friction of toggling this off before a planned teardown). | `bool` | `true` | no |
 | <a name="input_enabled_cloudwatch_logs_exports"></a> [enabled\_cloudwatch\_logs\_exports](#input\_enabled\_cloudwatch\_logs\_exports) | List of log types to export to CloudWatch Logs. Per engine: postgres → ["postgresql", "upgrade"]; mysql → ["audit", "error", "general", "slowquery"]. | `list(string)` | `[]` | no |
 | <a name="input_engine"></a> [engine](#input\_engine) | Database engine. Supported in v0.1: postgres, mysql. (Aurora variants live in a sister module — single-instance Aurora is an antipattern.) | `string` | `"postgres"` | no |
 | <a name="input_engine_version"></a> [engine\_version](#input\_engine\_version) | Engine major.minor (e.g. "16.4" for Postgres, "8.0.39" for MySQL). Must match a version AWS currently supports for the engine. Leave to the module default to track Postgres 16 LTS; pin explicitly in prod. | `string` | `"16.4"` | no |
+| <a name="input_extra_parameters"></a> [extra\_parameters](#input\_extra\_parameters) | Additional DB parameters to merge into the managed parameter group. Ignored when create\_parameter\_group = false. The TLS parameter is owned by the module and cannot be changed here. | <pre>list(object({<br/>    name         = string<br/>    value        = string<br/>    apply_method = optional(string, "pending-reboot")<br/>  }))</pre> | `[]` | no |
 | <a name="input_final_snapshot_identifier_prefix"></a> [final\_snapshot\_identifier\_prefix](#input\_final\_snapshot\_identifier\_prefix) | Prefix for the final snapshot name. The actual snapshot will be `<prefix>-<identifier>-<timestamp>`. Ignored when skip\_final\_snapshot = true. | `string` | `"final"` | no |
 | <a name="input_iam_database_authentication_enabled"></a> [iam\_database\_authentication\_enabled](#input\_iam\_database\_authentication\_enabled) | Allow IAM principals to log in via temporary auth tokens (passwordless). On by default — pairs well with terraform-aws-iam roles + per-environment access. | `bool` | `true` | no |
 | <a name="input_iops"></a> [iops](#input\_iops) | Provisioned IOPS. Only meaningful for io1/io2/gp3 (when gp3 is above baseline). 0 lets AWS pick the gp3 baseline. | `number` | `0` | no |
@@ -367,13 +372,17 @@ module "rds" {
 | <a name="input_max_allocated_storage"></a> [max\_allocated\_storage](#input\_max\_allocated\_storage) | Upper bound for storage autoscaling (GB). Set to 0 to disable autoscaling. Recommend at least 2x allocated\_storage in prod so the autoscaler has headroom. | `number` | `100` | no |
 | <a name="input_monitoring_interval"></a> [monitoring\_interval](#input\_monitoring\_interval) | Enhanced Monitoring polling interval in seconds (0, 1, 5, 10, 15, 30, 60). 0 disables. 60 is a sensible prod default. | `number` | `0` | no |
 | <a name="input_multi_az"></a> [multi\_az](#input\_multi\_az) | Enable Multi-AZ deployment (synchronous standby in a second AZ). True by default — production cost, but losing a primary mid-transaction without failover is the worst-case scenario in fintech. | `bool` | `true` | no |
-| <a name="input_parameter_group_family"></a> [parameter\_group\_family](#input\_parameter\_group\_family) | DB parameter group family (e.g. "postgres16", "mysql8.0"). Leave empty to skip the custom parameter group and use the AWS default. | `string` | `""` | no |
-| <a name="input_parameters"></a> [parameters](#input\_parameters) | Custom DB parameters as a list of {name, value, apply\_method} objects. Ignored when parameter\_group\_family is empty. | <pre>list(object({<br/>    name         = string<br/>    value        = string<br/>    apply_method = optional(string, "immediate")<br/>  }))</pre> | `[]` | no |
+| <a name="input_parameter_group_family"></a> [parameter\_group\_family](#input\_parameter\_group\_family) | DB parameter group family, e.g. mysql8.0, postgres16, mariadb10.6. Leave empty to derive it from engine + engine\_version. | `string` | `""` | no |
+| <a name="input_parameter_group_name"></a> [parameter\_group\_name](#input\_parameter\_group\_name) | Name of an existing parameter group to attach. Used only when create\_parameter\_group = false. It must enforce TLS; the module cannot verify that. | `string` | `null` | no |
+| <a name="input_parameters"></a> [parameters](#input\_parameters) | Custom DB parameters as a list of {name, value, apply\_method} objects (apply\_method defaults to immediate). Merged with extra\_parameters into the managed parameter group; ignored when create\_parameter\_group = false. | <pre>list(object({<br/>    name         = string<br/>    value        = string<br/>    apply_method = optional(string, "immediate")<br/>  }))</pre> | `[]` | no |
 | <a name="input_performance_insights_enabled"></a> [performance\_insights\_enabled](#input\_performance\_insights\_enabled) | Enable Performance Insights. True by default — free tier covers 7-day retention; longer retention costs more. | `bool` | `true` | no |
 | <a name="input_performance_insights_kms_key_arn"></a> [performance\_insights\_kms\_key\_arn](#input\_performance\_insights\_kms\_key\_arn) | KMS key for Performance Insights data. Defaults to var.kms\_key\_arn (same workload key). | `string` | `""` | no |
 | <a name="input_performance_insights_retention_period"></a> [performance\_insights\_retention\_period](#input\_performance\_insights\_retention\_period) | Performance Insights retention in days. 7 is free; 731 (~2 years) is the long-term option for audit. | `number` | `7` | no |
 | <a name="input_port"></a> [port](#input\_port) | Port the DB listens on. Defaults to the engine default (Postgres 5432, MySQL/MariaDB 3306). | `number` | `0` | no |
 | <a name="input_publicly_accessible"></a> [publicly\_accessible](#input\_publicly\_accessible) | Whether the DB is reachable on a public IP. NEVER true in fintech prod — should always be false. Validation refuses true. | `bool` | `false` | no |
+| <a name="input_replica_availability_zones"></a> [replica\_availability\_zones](#input\_replica\_availability\_zones) | AZs to spread replicas across. Length must equal replica\_count if set. | `list(string)` | `[]` | no |
+| <a name="input_replica_count"></a> [replica\_count](#input\_replica\_count) | Number of read replicas to create. 0 = no replicas. | `number` | `0` | no |
+| <a name="input_replica_instance_class"></a> [replica\_instance\_class](#input\_replica\_instance\_class) | Instance class for read replicas. Defaults to the primary's instance\_class. | `string` | `null` | no |
 | <a name="input_skip_final_snapshot"></a> [skip\_final\_snapshot](#input\_skip\_final\_snapshot) | Skip the final snapshot when this instance is destroyed. Default false — fintech wants a snapshot in case the deletion was a mistake. | `bool` | `false` | no |
 | <a name="input_storage_throughput"></a> [storage\_throughput](#input\_storage\_throughput) | Storage throughput (MiB/s). Only meaningful for gp3. 0 = AWS default. | `number` | `0` | no |
 | <a name="input_storage_type"></a> [storage\_type](#input\_storage\_type) | Storage type. gp3 is the modern default (cheaper + better IOPS curve than gp2). | `string` | `"gp3"` | no |
@@ -382,7 +391,7 @@ module "rds" {
 ## Outputs
 
 | Name | Description |
-|------|-------------|
+| ---- | ----------- |
 | <a name="output_db_instance_address"></a> [db\_instance\_address](#output\_db\_instance\_address) | Hostname of the RDS instance (without port). |
 | <a name="output_db_instance_arn"></a> [db\_instance\_arn](#output\_db\_instance\_arn) | ARN of the RDS instance. |
 | <a name="output_db_instance_endpoint"></a> [db\_instance\_endpoint](#output\_db\_instance\_endpoint) | Connection endpoint in host:port form. |
@@ -394,7 +403,9 @@ module "rds" {
 | <a name="output_enhanced_monitoring_role_arn"></a> [enhanced\_monitoring\_role\_arn](#output\_enhanced\_monitoring\_role\_arn) | ARN of the enhanced-monitoring IAM role. Empty string when monitoring\_interval = 0. |
 | <a name="output_final_snapshot_identifier"></a> [final\_snapshot\_identifier](#output\_final\_snapshot\_identifier) | Identifier of the final snapshot that would be taken on destroy. Empty string when skip\_final\_snapshot = true. |
 | <a name="output_master_user_secret_arn"></a> [master\_user\_secret\_arn](#output\_master\_user\_secret\_arn) | ARN of the AWS-managed Secrets Manager secret holding the master password. Empty string when manage\_master\_user\_password = false. |
-| <a name="output_parameter_group_name"></a> [parameter\_group\_name](#output\_parameter\_group\_name) | Name of the parameter group attached to the instance. Empty string when using the AWS default. |
+| <a name="output_parameter_group_name"></a> [parameter\_group\_name](#output\_parameter\_group\_name) | Name of the parameter group attached to the instance (managed, or the caller's parameter\_group\_name). Empty string when using the AWS default. |
+| <a name="output_replica_endpoints"></a> [replica\_endpoints](#output\_replica\_endpoints) | Connection endpoints of all read replicas. |
+| <a name="output_replica_instance_ids"></a> [replica\_instance\_ids](#output\_replica\_instance\_ids) | Identifiers of all read replica DB instances. |
 <!-- END_TF_DOCS -->
 
 ## License

@@ -1,14 +1,9 @@
 # Plan-only unit tests — no AWS credentials required.
+#
+# Mock values for the aws provider live in tests/mocks/aws.tfmock.hcl.
 
 mock_provider "aws" {
-  mock_data "aws_partition" {
-    defaults = { partition = "aws" }
-  }
-  mock_data "aws_iam_policy_document" {
-    defaults = {
-      json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
-    }
-  }
+  source = "./tests/mocks"
 }
 
 mock_provider "random" {}
@@ -17,6 +12,7 @@ variables {
   identifier             = "unit-test-db"
   engine                 = "postgres"
   engine_version         = "16.4"
+  parameter_group_family = "postgres16"
   instance_class         = "db.t4g.medium"
   kms_key_arn            = "arn:aws:kms:ap-south-1:123456789012:key/12345678-1234-1234-1234-123456789012"
   db_subnet_group_name   = "test-subnet-group"
@@ -98,8 +94,9 @@ run "default_port_postgres" {
 run "default_port_mysql" {
   command = plan
   variables {
-    engine         = "mysql"
-    engine_version = "8.0.39"
+    engine                 = "mysql"
+    engine_version         = "8.0.39"
+    parameter_group_family = "mysql8.0"
   }
   assert {
     condition     = aws_db_instance.this.port == 3306
@@ -137,11 +134,21 @@ run "enhanced_monitoring_role_absent_when_interval_0" {
   }
 }
 
+# v1.1.0: the managed parameter group is created by default (TLS enforcement),
+# so the "no custom group" case is now the explicit bring-your-own path.
 run "custom_parameter_group_only_when_family_and_params" {
   command = plan
+  variables {
+    create_parameter_group = false
+    parameter_group_name   = "existing-tls-pg"
+  }
   assert {
     condition     = length(aws_db_parameter_group.this) == 0
-    error_message = "No custom parameter group when both family + params absent."
+    error_message = "No managed parameter group when create_parameter_group = false."
+  }
+  assert {
+    condition     = aws_db_instance.this.parameter_group_name == "existing-tls-pg"
+    error_message = "The caller's parameter_group_name must be attached."
   }
 }
 
@@ -162,11 +169,185 @@ run "custom_parameter_group_created_when_both_present" {
 run "tags_merged_with_defaults" {
   command = plan
   assert {
-    condition     = aws_db_instance.this.tags["ManagedBy"] == "terraform"
+    condition     = aws_db_instance.this.tags["ManagedBy"] == "devotica-terraform"
     error_message = "Module-default tag ManagedBy must be merged."
   }
   assert {
     condition     = aws_db_instance.this.tags["Module"] == "terraform-aws-rds"
     error_message = "Module-default tag Module must be terraform-aws-rds."
   }
+}
+
+run "parameter_group_created_by_default" {
+  command = plan
+  assert {
+    condition     = length(aws_db_parameter_group.this) == 1
+    error_message = "Parameter group must be created by default."
+  }
+}
+
+run "force_ssl_is_set" {
+  command = plan
+  assert {
+    condition = anytrue([
+      for p in aws_db_parameter_group.this[0].parameter :
+      p.name == "rds.force_ssl" && p.value == "1"
+    ])
+    error_message = "rds.force_ssl must be set to 1 in the parameter group."
+  }
+}
+
+run "module_tags_cannot_be_overridden" {
+  command = plan
+  variables {
+    tags = {
+      ManagedBy = "attacker"
+      Module    = "attacker"
+      custom    = "my-value"
+    }
+  }
+  assert {
+    condition     = aws_db_instance.this.tags["ManagedBy"] == "devotica-terraform"
+    error_message = "ManagedBy tag must not be overridable by var.tags."
+  }
+  assert {
+    condition     = aws_db_instance.this.tags["Module"] == "terraform-aws-rds"
+    error_message = "Module tag must not be overridable by var.tags."
+  }
+  assert {
+    condition     = aws_db_instance.this.tags["custom"] == "my-value"
+    error_message = "Custom caller tags must pass through."
+  }
+}
+
+run "read_replica_count" {
+  command = plan
+  variables {
+    replica_count = 2
+  }
+  assert {
+    condition     = length(aws_db_instance.replica) == 2
+    error_message = "Two read replicas must be planned when replica_count = 2."
+  }
+}
+
+run "tls_enforcement_check_fires_without_pg" {
+  command = plan
+  variables {
+    create_parameter_group = false
+    parameter_group_name   = null
+  }
+  expect_failures = [check.tls_enforcement]
+}
+
+# ---------------------------------------------------------------------------
+# Additional coverage for the v1.1.0 parameter group + replica behaviour.
+# ---------------------------------------------------------------------------
+
+run "mysql_enforces_require_secure_transport" {
+  command = plan
+  variables {
+    engine                 = "mysql"
+    engine_version         = "8.0.39"
+    parameter_group_family = ""
+  }
+  assert {
+    condition     = aws_db_parameter_group.this[0].family == "mysql8.0"
+    error_message = "Family must be derived from engine + engine_version when parameter_group_family is empty."
+  }
+  assert {
+    condition = anytrue([
+      for p in aws_db_parameter_group.this[0].parameter :
+      p.name == "require_secure_transport" && p.value == "1"
+    ])
+    error_message = "MySQL must enforce TLS with require_secure_transport = 1."
+  }
+  assert {
+    condition     = alltrue([for p in aws_db_parameter_group.this[0].parameter : p.name != "rds.force_ssl"])
+    error_message = "rds.force_ssl does not exist in the MySQL family and must not be set."
+  }
+}
+
+run "postgres_family_derived_from_engine_version" {
+  command = plan
+  variables {
+    parameter_group_family = ""
+  }
+  assert {
+    condition     = aws_db_parameter_group.this[0].family == "postgres16"
+    error_message = "Postgres 16.4 must derive the postgres16 family."
+  }
+}
+
+run "caller_parameters_merged_with_tls_parameter" {
+  command = plan
+  variables {
+    parameters       = [{ name = "log_connections", value = "1" }]
+    extra_parameters = [{ name = "shared_preload_libraries", value = "pg_stat_statements" }]
+  }
+  assert {
+    condition     = length(aws_db_parameter_group.this[0].parameter) == 3
+    error_message = "TLS parameter + parameters + extra_parameters must all be in the group."
+  }
+  assert {
+    condition = anytrue([
+      for p in aws_db_parameter_group.this[0].parameter :
+      p.name == "shared_preload_libraries" && p.apply_method == "pending-reboot"
+    ])
+    error_message = "extra_parameters must default apply_method to pending-reboot."
+  }
+}
+
+run "caller_cannot_disable_force_ssl" {
+  command = plan
+  variables {
+    extra_parameters = [{ name = "rds.force_ssl", value = "0" }]
+  }
+  expect_failures = [aws_db_parameter_group.this]
+}
+
+run "replicas_inherit_primary_settings" {
+  command = plan
+  variables {
+    replica_count              = 2
+    replica_instance_class     = "db.t4g.large"
+    replica_availability_zones = ["ap-south-1a", "ap-south-1b"]
+  }
+  assert {
+    condition     = aws_db_instance.replica[0].identifier == "unit-test-db-replica-1" && aws_db_instance.replica[1].identifier == "unit-test-db-replica-2"
+    error_message = "Replica identifiers must be <identifier>-replica-N."
+  }
+  assert {
+    condition     = alltrue([for r in aws_db_instance.replica : r.replicate_source_db == "unit-test-db"])
+    error_message = "Replicas must replicate from the primary."
+  }
+  assert {
+    condition     = alltrue([for r in aws_db_instance.replica : r.storage_encrypted && r.kms_key_id == var.kms_key_arn && r.publicly_accessible == false])
+    error_message = "Replicas must be encrypted with the workload key and private."
+  }
+  assert {
+    condition     = aws_db_instance.replica[1].availability_zone == "ap-south-1b" && aws_db_instance.replica[0].instance_class == "db.t4g.large"
+    error_message = "Replica AZs and instance class must come from the replica_* inputs."
+  }
+  assert {
+    condition     = alltrue([for r in aws_db_instance.replica : r.tags["Role"] == "replica" && r.tags["ManagedBy"] == "devotica-terraform"])
+    error_message = "Replicas must carry the module tags plus Role = replica."
+  }
+}
+
+run "replica_az_count_must_match" {
+  command = plan
+  variables {
+    replica_count              = 2
+    replica_availability_zones = ["ap-south-1a"]
+  }
+  expect_failures = [var.replica_availability_zones]
+}
+
+run "replica_count_upper_bound" {
+  command = plan
+  variables {
+    replica_count = 6
+  }
+  expect_failures = [var.replica_count]
 }

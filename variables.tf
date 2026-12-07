@@ -280,20 +280,77 @@ variable "enabled_cloudwatch_logs_exports" {
 # Parameter group
 # ---------------------------------------------------------------------------
 
+variable "create_parameter_group" {
+  type        = bool
+  description = "Create a managed parameter group that enforces TLS (rds.force_ssl=1 for PostgreSQL, require_secure_transport=1 for MySQL/MariaDB). Set false only to bring your own parameter group via parameter_group_name."
+  default     = true
+}
+
+variable "parameter_group_name" {
+  type        = string
+  description = "Name of an existing parameter group to attach. Used only when create_parameter_group = false. It must enforce TLS; the module cannot verify that."
+  default     = null
+}
+
 variable "parameter_group_family" {
-  description = "DB parameter group family (e.g. \"postgres16\", \"mysql8.0\"). Leave empty to skip the custom parameter group and use the AWS default."
+  description = "DB parameter group family, e.g. mysql8.0, postgres16, mariadb10.6. Leave empty to derive it from engine + engine_version."
   type        = string
   default     = ""
 }
 
+variable "extra_parameters" {
+  type = list(object({
+    name         = string
+    value        = string
+    apply_method = optional(string, "pending-reboot")
+  }))
+  description = "Additional DB parameters to merge into the managed parameter group. Ignored when create_parameter_group = false. The TLS parameter is owned by the module and cannot be changed here."
+  default     = []
+}
+
 variable "parameters" {
-  description = "Custom DB parameters as a list of {name, value, apply_method} objects. Ignored when parameter_group_family is empty."
+  description = "Custom DB parameters as a list of {name, value, apply_method} objects (apply_method defaults to immediate). Merged with extra_parameters into the managed parameter group; ignored when create_parameter_group = false."
   type = list(object({
     name         = string
     value        = string
     apply_method = optional(string, "immediate")
   }))
   default = []
+}
+
+# ---------------------------------------------------------------------------
+# Read replicas
+# ---------------------------------------------------------------------------
+
+variable "replica_count" {
+  type        = number
+  description = "Number of read replicas to create. 0 = no replicas."
+  default     = 0
+  validation {
+    condition     = var.replica_count >= 0 && var.replica_count <= 5
+    error_message = "replica_count must be between 0 and 5."
+  }
+  validation {
+    # Replica identifiers are "<identifier>-replica-N" (10 extra characters).
+    condition     = var.replica_count == 0 || length(var.identifier) <= 53
+    error_message = "identifier must be 53 characters or fewer when replica_count > 0, so replica identifiers stay within the 63-character RDS limit."
+  }
+}
+
+variable "replica_instance_class" {
+  type        = string
+  description = "Instance class for read replicas. Defaults to the primary's instance_class."
+  default     = null
+}
+
+variable "replica_availability_zones" {
+  type        = list(string)
+  description = "AZs to spread replicas across. Length must equal replica_count if set."
+  default     = []
+  validation {
+    condition     = length(var.replica_availability_zones) == 0 || length(var.replica_availability_zones) == var.replica_count
+    error_message = "replica_availability_zones must be empty or have exactly replica_count entries."
+  }
 }
 
 # ---------------------------------------------------------------------------

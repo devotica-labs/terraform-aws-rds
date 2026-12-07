@@ -44,8 +44,8 @@ output "master_user_secret_arn" {
 }
 
 output "parameter_group_name" {
-  description = "Name of the parameter group attached to the instance. Empty string when using the AWS default."
-  value       = local.use_custom_parameter_group ? aws_db_parameter_group.this[0].name : ""
+  description = "Name of the parameter group attached to the instance (managed, or the caller's parameter_group_name). Empty string when using the AWS default."
+  value       = local.effective_parameter_group_name != null ? local.effective_parameter_group_name : ""
 }
 
 output "enhanced_monitoring_role_arn" {
@@ -56,4 +56,14 @@ output "enhanced_monitoring_role_arn" {
 output "final_snapshot_identifier" {
   description = "Identifier of the final snapshot that would be taken on destroy. Empty string when skip_final_snapshot = true."
   value       = var.skip_final_snapshot ? "" : local.final_snapshot_identifier
+}
+
+output "replica_instance_ids" {
+  description = "Identifiers of all read replica DB instances."
+  value       = aws_db_instance.replica[*].id
+}
+
+output "replica_endpoints" {
+  description = "Connection endpoints of all read replicas."
+  value       = aws_db_instance.replica[*].address
 }

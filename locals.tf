@@ -1,7 +1,11 @@
 locals {
+  # Module tags are merged last so var.tags cannot override them.
   common_tags = merge(
-    { ManagedBy = "terraform", Module = "terraform-aws-rds" },
-    var.tags
+    var.tags,
+    {
+      ManagedBy = "devotica-terraform"
+      Module    = "terraform-aws-rds"
+    }
   )
 
   # Engine-aware defaults for ports the caller didn't override.
@@ -17,10 +21,34 @@ locals {
   effective_master_secret_kms_key_arn   = var.master_user_secret_kms_key_arn != "" ? var.master_user_secret_kms_key_arn : var.kms_key_arn
   effective_performance_insights_kms_id = var.performance_insights_kms_key_arn != "" ? var.performance_insights_kms_key_arn : var.kms_key_arn
 
-  # Custom parameter group is only created when the family is set AND at
-  # least one parameter is provided. Otherwise the instance uses the AWS
-  # default parameter group for the engine version.
-  use_custom_parameter_group = var.parameter_group_family != "" && length(var.parameters) > 0
+  # Parameter group family: caller-supplied, or derived from engine +
+  # engine_version (postgres16, postgres9.6, mysql8.0, mariadb10.11).
+  engine_version_parts = split(".", var.engine_version)
+  derived_parameter_group_family = (
+    var.engine == "postgres" && try(tonumber(local.engine_version_parts[0]) >= 10, false)
+    ? "postgres${local.engine_version_parts[0]}"
+    : "${var.engine}${local.engine_version_parts[0]}.${try(local.engine_version_parts[1], "0")}"
+  )
+  effective_parameter_group_family = var.parameter_group_family != "" ? var.parameter_group_family : local.derived_parameter_group_family
+
+  # TLS enforcement parameter. rds.force_ssl exists only in the PostgreSQL
+  # (and SQL Server) families; MySQL and MariaDB enforce TLS with
+  # require_secure_transport, and AWS rejects rds.force_ssl in those families.
+  tls_parameter = (
+    var.engine == "postgres"
+    ? { name = "rds.force_ssl", value = "1" }
+    : { name = "require_secure_transport", value = "1" }
+  )
+
+  # Caller parameters (legacy var.parameters + var.extra_parameters). The TLS
+  # parameter is owned by the module, so any caller entry for it is dropped
+  # here (a precondition on the parameter group refuses values other than 1).
+  caller_parameters     = concat(var.parameters, var.extra_parameters)
+  additional_parameters = [for p in local.caller_parameters : p if p.name != local.tls_parameter.name]
+
+  # Parameter group attached to the primary and every replica. null falls back
+  # to the AWS default group, which check "tls_enforcement" flags.
+  effective_parameter_group_name = var.create_parameter_group ? aws_db_parameter_group.this[0].name : var.parameter_group_name
 
   # Enhanced monitoring requires an IAM role with the AWS-managed
   # AmazonRDSEnhancedMonitoringRole policy. Only create when on.

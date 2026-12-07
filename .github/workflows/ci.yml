@@ -17,7 +17,7 @@ jobs:
   ci:
     uses: devotica-labs/terraform-shared-config/.github/workflows/terraform-module-ci.yml@v1
     with:
-      terraform-version: "1.9.5"
+      terraform-version: "1.11.4"
       working-directory: "."
       terraform-docs-auto-update: true
     secrets: inherit

@@ -12,19 +12,30 @@ resource "random_id" "final_snapshot_suffix" {
 }
 
 # ---------------------------------------------------------------------------
-# Custom parameter group — only created when the caller passes both a
-# parameter_group_family and at least one parameter.
+# Managed parameter group — created by default and locks TLS enforcement
+# (PCI-DSS 4.2.1, RBI CSF transit encryption). Caller parameters from
+# var.parameters and var.extra_parameters are merged in.
+#
+# name_prefix (not a fixed name) so create_before_destroy can build the
+# replacement group (e.g. on a family change during a major version upgrade)
+# before the old one is removed.
 # ---------------------------------------------------------------------------
 
 resource "aws_db_parameter_group" "this" {
-  count = local.use_custom_parameter_group ? 1 : 0
+  count = var.create_parameter_group ? 1 : 0
 
-  name        = "${var.identifier}-pg"
-  family      = var.parameter_group_family
-  description = "Custom parameter group for ${var.identifier}"
+  name_prefix = "${var.identifier}-pg-"
+  family      = local.effective_parameter_group_family
+  description = "Managed by ${local.common_tags["Module"]}. ${local.tls_parameter.name}=1 is locked."
+
+  parameter {
+    name         = local.tls_parameter.name
+    value        = local.tls_parameter.value
+    apply_method = "pending-reboot"
+  }
 
   dynamic "parameter" {
-    for_each = var.parameters
+    for_each = local.additional_parameters
     content {
       name         = parameter.value.name
       value        = parameter.value.value
@@ -33,6 +44,30 @@ resource "aws_db_parameter_group" "this" {
   }
 
   tags = local.common_tags
+
+  lifecycle {
+    create_before_destroy = true
+
+    precondition {
+      condition     = alltrue([for p in local.caller_parameters : p.name != local.tls_parameter.name || p.value == local.tls_parameter.value])
+      error_message = "${local.tls_parameter.name} is locked to 1 by this module (PCI-DSS 4.2.1). Remove it from parameters / extra_parameters."
+    }
+  }
+}
+
+check "tls_enforcement" {
+  assert {
+    condition     = var.create_parameter_group == true || var.parameter_group_name != null
+    error_message = <<-EOT
+      TLS enforcement gap: create_parameter_group is false but no
+      parameter_group_name was provided. The DB instance will use the
+      default parameter group, which does NOT enforce TLS
+      (rds.force_ssl / require_secure_transport).
+      Either set create_parameter_group = true (default) or provide
+      an existing parameter_group_name that enforces SSL.
+      This violates PCI-DSS 4.2.1 and RBI CSF transit encryption.
+    EOT
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -129,7 +164,7 @@ resource "aws_db_instance" "this" {
   enabled_cloudwatch_logs_exports       = var.enabled_cloudwatch_logs_exports
 
   # Parameter group
-  parameter_group_name = local.use_custom_parameter_group ? aws_db_parameter_group.this[0].name : null
+  parameter_group_name = local.effective_parameter_group_name
 
   tags = local.common_tags
 
@@ -142,5 +177,57 @@ resource "aws_db_instance" "this" {
       # When AWS-managed password is on, AWS sets master_user_secret
       # internally — listing it here keeps the diff clean.
     ]
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Read replicas — same-region, created after the primary.
+#
+# Inherited from the primary's inputs: encryption (always on, same KMS key),
+# parameter group, subnet group, security groups, maintenance settings,
+# enhanced monitoring and Performance Insights.
+#
+# Not set (the source is authoritative for replicas): engine, engine_version,
+# credentials, db_name, port, storage sizing. The module manages no subnet
+# group or security group resources, so the caller-supplied
+# var.db_subnet_group_name / var.vpc_security_group_ids are used.
+# ---------------------------------------------------------------------------
+
+resource "aws_db_instance" "replica" {
+  count = var.replica_count
+
+  identifier = "${var.identifier}-replica-${count.index + 1}"
+
+  replicate_source_db = aws_db_instance.this.identifier
+
+  instance_class = coalesce(var.replica_instance_class, var.instance_class)
+
+  availability_zone      = length(var.replica_availability_zones) > count.index ? var.replica_availability_zones[count.index] : null
+  publicly_accessible    = false
+  db_subnet_group_name   = var.db_subnet_group_name
+  vpc_security_group_ids = var.vpc_security_group_ids
+
+  parameter_group_name = local.effective_parameter_group_name
+
+  storage_encrypted = true # the module never creates plaintext storage
+  kms_key_id        = var.kms_key_arn
+
+  auto_minor_version_upgrade = var.auto_minor_version_upgrade
+  maintenance_window         = var.maintenance_window
+  backup_retention_period    = 0
+  skip_final_snapshot        = true
+  deletion_protection        = var.deletion_protection
+  apply_immediately          = var.apply_immediately
+
+  monitoring_interval                   = var.monitoring_interval
+  monitoring_role_arn                   = local.enhanced_monitoring_on ? aws_iam_role.enhanced_monitoring[0].arn : null
+  performance_insights_enabled          = var.performance_insights_enabled
+  performance_insights_retention_period = var.performance_insights_enabled ? var.performance_insights_retention_period : null
+  performance_insights_kms_key_id       = var.performance_insights_enabled ? local.effective_performance_insights_kms_id : null
+
+  tags = merge(local.common_tags, { Role = "replica" })
+
+  lifecycle {
+    ignore_changes = [replicate_source_db]
   }
 }

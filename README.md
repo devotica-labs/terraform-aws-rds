@@ -44,7 +44,7 @@ This module follows the Devotica module shape: Apache-2.0 licensed, validated in
 ```hcl
 module "rds" {
   source  = "devotica-labs/rds/aws"
-  version = "~> 0.1"
+  version = "~> 1.1"
 
   identifier     = "my-app-db"
   engine         = "postgres"        # default

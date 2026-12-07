@@ -8,6 +8,18 @@ Releases are cut automatically by `release-please` on merge to `main`,
 driven by Conventional Commit prefixes (`feat:` → minor, `fix:`/`docs:`/`chore:` → patch,
 `feat!:` or `BREAKING CHANGE:` footer → major).
 
+## [1.1.0](https://github.com/devotica-labs/terraform-aws-rds/compare/v0.1.1...v1.1.0) (2026-12-07)
+
+
+### Features
+
+* **rds:** enterprise-grade security hardening v1.1.0 ([171051b](https://github.com/devotica-labs/terraform-aws-rds/commit/171051bea82df8ca315e0b5acda88ac008e0121a))
+
+
+### Miscellaneous Chores
+
+* set release version ([007ae9a](https://github.com/devotica-labs/terraform-aws-rds/commit/007ae9ad8033acb29efc9989ff01a770ddc0f0c7))
+
 ## [1.1.0] - 2026-12-07
 
 ### Added (Kumar Abhinav review — Priority Fix)

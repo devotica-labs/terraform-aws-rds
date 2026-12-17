@@ -160,6 +160,15 @@ iops               = 16000
 storage_throughput = 1000
 ```
 
+## Known Checkov findings
+
+Two Checkov checks are suppressed inline on `aws_db_instance.this` (`#checkov:skip=...` in `main.tf`). No default was changed for them.
+
+| Check | Why it is accepted |
+|---|---|
+| `CKV_AWS_118` — enhanced monitoring | Enhanced monitoring needs a per-instance IAM role and has a cost; optional via `monitoring_interval`; Performance Insights is on by default. |
+| `CKV_AWS_129` — RDS log exports | Log export types differ per engine (MySQL audit needs an option group); a per-engine default is tracked as a follow-up. |
+
 ## Governance
 
 - CI runs the central reusable workflow from `devotica-labs/terraform-shared-config`: fmt, validate, tflint, tfsec, gitleaks, terraform-docs, conftest against `devotica-labs/terraform-policies`, terraform test, checkov, examples build.

@@ -91,6 +91,8 @@ resource "aws_iam_role_policy_attachment" "enhanced_monitoring" {
 # ---------------------------------------------------------------------------
 
 resource "aws_db_instance" "this" {
+  #checkov:skip=CKV_AWS_118:Enhanced monitoring needs a per-instance IAM role and has a cost; optional via monitoring_interval; Performance Insights is on by default.
+  #checkov:skip=CKV_AWS_129:Log export types differ per engine (MySQL audit needs an option group); a per-engine default is tracked as a follow-up.
   identifier = var.identifier
 
   # Engine

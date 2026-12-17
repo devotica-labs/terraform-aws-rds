@@ -28,6 +28,9 @@ variables {
   # Faster destroy for the integration test
   skip_final_snapshot = true
 
+  # The test database is ephemeral: deletion protection would block the final destroy.
+  deletion_protection = false
+
   tags = { Environment = "dev", Ephemeral = "true" }
 }
 

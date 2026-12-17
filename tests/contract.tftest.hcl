@@ -18,9 +18,10 @@ variables {
   engine                 = "postgres"
   engine_version         = "16.4"
   instance_class         = "db.t4g.medium"
-  kms_key_arn            = "arn:aws:kms:ap-south-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+  kms_key_arn            = "arn:aws:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
   db_subnet_group_name   = "test-subnet-group"
   vpc_security_group_ids = ["sg-1234567890abcdef0"]
+  tags                   = { Environment = "dev" }
 }
 
 run "single_instance_planned" {
@@ -34,7 +35,7 @@ run "single_instance_planned" {
 run "kms_key_id_wired" {
   command = plan
   assert {
-    condition     = aws_db_instance.this.kms_key_id == "arn:aws:kms:ap-south-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+    condition     = aws_db_instance.this.kms_key_id == "arn:aws:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
     error_message = "kms_key_id must equal var.kms_key_arn (no mutation)."
   }
 }

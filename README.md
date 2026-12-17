@@ -62,7 +62,7 @@ module "rds" {
   db_name = "myapp"
 
   tags = {
-    Environment = "production"
+    Environment = "prod" # required: dev, stage or prod
     Project     = "my-app"
     Owner       = "platform@example.com"
     CostCenter  = "PLATFORM"
@@ -85,9 +85,15 @@ See [`examples/complete`](examples/complete/main.tf) for the full surface (gp3 +
 - **`publicly_accessible`** — validation **refuses** `true`. RDS in fintech must be VPC-internal only.
 - **`backup_retention_period = 7`** — RBI / SEBI floor. Increase up to 35 (the AWS max) for stricter audit retention.
 - **`performance_insights_enabled = true`** with 7-day free retention.
-- **`create_parameter_group = true`** — a managed parameter group locks TLS on (`rds.force_ssl = 1` for PostgreSQL, `require_secure_transport = 1` for MySQL / MariaDB). The family is derived from `engine` + `engine_version` unless `parameter_group_family` is set. To bring your own group, set `create_parameter_group = false` and pass `parameter_group_name`; `check "tls_enforcement"` warns if you pass neither.
+- **`create_parameter_group = true`** — a managed parameter group locks TLS on (`rds.force_ssl = 1` for PostgreSQL, `require_secure_transport = 1` for MySQL / MariaDB). The family is derived from `engine` + `engine_version` unless `parameter_group_family` is set. To bring your own group, set `create_parameter_group = false` and pass `parameter_group_name` (it must enforce TLS); plan fails if you set `create_parameter_group = false` without a `parameter_group_name`, because the AWS default group does not enforce TLS.
 - **`replica_count = 0`** — set 1-5 for same-region read replicas (`<identifier>-replica-N`) that inherit encryption, parameter group, networking and monitoring from the primary.
-- **Tags**: every taggable resource gets `ManagedBy = "devotica-terraform"` and `Module = "terraform-aws-rds"` merged over `var.tags`; callers cannot override them.
+- **Tags**: every taggable resource gets `ManagedBy = "devotica-terraform"` and `Module = "terraform-aws-rds"` merged over `var.tags`; callers cannot override them. `tags` must include `Environment` set to `dev`, `stage` or `prod`; plan fails otherwise.
+- **`kms_key_arn`** — any AWS partition is accepted (`arn:aws:kms:`, `arn:aws-us-gov:kms:`, `arn:aws-cn:kms:`, ...).
+
+## Upgrading (breaking changes)
+
+- If you set `create_parameter_group = false`, you must also set `parameter_group_name` to an existing parameter group that enforces TLS. This used to be a warning; plan now fails.
+- Add `Environment = "dev"`, `"stage"` or `"prod"` to `tags` (`"production"` becomes `"prod"`). A missing or other value fails plan.
 
 ## How this fits the Devotica catalog
 
@@ -154,6 +160,15 @@ iops               = 16000
 storage_throughput = 1000
 ```
 
+## Known Checkov findings
+
+Two Checkov checks are suppressed inline on `aws_db_instance.this` (`#checkov:skip=...` in `main.tf`). No default was changed for them.
+
+| Check | Why it is accepted |
+|---|---|
+| `CKV_AWS_118` — enhanced monitoring | Enhanced monitoring needs a per-instance IAM role and has a cost; optional via `monitoring_interval`; Performance Insights is on by default. |
+| `CKV_AWS_129` — RDS log exports | Log export types differ per engine (MySQL audit needs an option group); a per-engine default is tracked as a follow-up. |
+
 ## Governance
 
 - CI runs the central reusable workflow from `devotica-labs/terraform-shared-config`: fmt, validate, tflint, tfsec, gitleaks, terraform-docs, conftest against `devotica-labs/terraform-policies`, terraform test, checkov, examples build.
@@ -197,7 +212,7 @@ module "rds" {
 
   # KMS key for storage encryption — required. Typically from
   # devotica-labs/terraform-aws-kms.
-  kms_key_arn = "arn:aws:kms:ap-south-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+  kms_key_arn = "arn:aws:kms:ap-south-1:111122223333:key/00000000-0000-0000-0000-000000000000"
 
   # Networking — caller-supplied. Subnet group must span at least two AZs.
   db_subnet_group_name   = "my-vpc-private-db"
@@ -210,9 +225,9 @@ module "rds" {
   # master password.
 
   tags = {
-    Environment = "example"
+    Environment = "dev"
     Project     = "terraform-aws-rds"
-    Owner       = "platform@devotica.com"
+    Owner       = "platform@example.com"
     CostCenter  = "PLATFORM-OSS"
     ManagedBy   = "Terraform"
     Repo        = "https://github.com/devotica-labs/terraform-aws-rds"
@@ -243,7 +258,7 @@ provider "aws" {
 module "rds" {
   source = "../.."
 
-  identifier     = "devotica-prod-payments"
+  identifier     = "example-prod-payments"
   engine         = "postgres"
   engine_version = "16.4"
   instance_class = "db.m7g.large"
@@ -267,7 +282,7 @@ module "rds" {
   username = "payments_admin"
 
   # Networking
-  db_subnet_group_name   = "devotica-prod-private-db"
+  db_subnet_group_name   = "example-prod-private-db"
   vpc_security_group_ids = ["sg-0aaaaaaaaaaaaaaaa", "sg-0bbbbbbbbbbbbbbbb"]
   port                   = 5432
 
@@ -307,9 +322,9 @@ module "rds" {
   ]
 
   tags = {
-    Environment = "production"
+    Environment = "prod"
     Project     = "payments"
-    Owner       = "data-platform@devotica.com"
+    Owner       = "data-platform@example.com"
     CostCenter  = "PAYMENTS"
     ManagedBy   = "Terraform"
     Repo        = "https://github.com/devotica-labs/terraform-aws-rds"
@@ -373,7 +388,7 @@ module "rds" {
 | <a name="input_monitoring_interval"></a> [monitoring\_interval](#input\_monitoring\_interval) | Enhanced Monitoring polling interval in seconds (0, 1, 5, 10, 15, 30, 60). 0 disables. 60 is a sensible prod default. | `number` | `0` | no |
 | <a name="input_multi_az"></a> [multi\_az](#input\_multi\_az) | Enable Multi-AZ deployment (synchronous standby in a second AZ). True by default — production cost, but losing a primary mid-transaction without failover is the worst-case scenario in fintech. | `bool` | `true` | no |
 | <a name="input_parameter_group_family"></a> [parameter\_group\_family](#input\_parameter\_group\_family) | DB parameter group family, e.g. mysql8.0, postgres16, mariadb10.6. Leave empty to derive it from engine + engine\_version. | `string` | `""` | no |
-| <a name="input_parameter_group_name"></a> [parameter\_group\_name](#input\_parameter\_group\_name) | Name of an existing parameter group to attach. Used only when create\_parameter\_group = false. It must enforce TLS; the module cannot verify that. | `string` | `null` | no |
+| <a name="input_parameter_group_name"></a> [parameter\_group\_name](#input\_parameter\_group\_name) | Name of an existing parameter group to attach. Used only when create\_parameter\_group = false, and then required. It must enforce TLS; the module cannot verify that. | `string` | `null` | no |
 | <a name="input_parameters"></a> [parameters](#input\_parameters) | Custom DB parameters as a list of {name, value, apply\_method} objects (apply\_method defaults to immediate). Merged with extra\_parameters into the managed parameter group; ignored when create\_parameter\_group = false. | <pre>list(object({<br/>    name         = string<br/>    value        = string<br/>    apply_method = optional(string, "immediate")<br/>  }))</pre> | `[]` | no |
 | <a name="input_performance_insights_enabled"></a> [performance\_insights\_enabled](#input\_performance\_insights\_enabled) | Enable Performance Insights. True by default — free tier covers 7-day retention; longer retention costs more. | `bool` | `true` | no |
 | <a name="input_performance_insights_kms_key_arn"></a> [performance\_insights\_kms\_key\_arn](#input\_performance\_insights\_kms\_key\_arn) | KMS key for Performance Insights data. Defaults to var.kms\_key\_arn (same workload key). | `string` | `""` | no |
@@ -386,7 +401,7 @@ module "rds" {
 | <a name="input_skip_final_snapshot"></a> [skip\_final\_snapshot](#input\_skip\_final\_snapshot) | Skip the final snapshot when this instance is destroyed. Default false — fintech wants a snapshot in case the deletion was a mistake. | `bool` | `false` | no |
 | <a name="input_storage_throughput"></a> [storage\_throughput](#input\_storage\_throughput) | Storage throughput (MiB/s). Only meaningful for gp3. 0 = AWS default. | `number` | `0` | no |
 | <a name="input_storage_type"></a> [storage\_type](#input\_storage\_type) | Storage type. gp3 is the modern default (cheaper + better IOPS curve than gp2). | `string` | `"gp3"` | no |
-| <a name="input_tags"></a> [tags](#input\_tags) | Additional tags merged onto every taggable resource. | `map(string)` | `{}` | no |
+| <a name="input_tags"></a> [tags](#input\_tags) | Additional tags merged onto every taggable resource. Must include `Environment` set to `dev`, `stage` or `prod`. | `map(string)` | `{}` | no |
 | <a name="input_username"></a> [username](#input\_username) | Master DB username. Cannot be changed after creation. | `string` | `"dbadmin"` | no |
 ## Outputs
 
@@ -395,7 +410,7 @@ module "rds" {
 | <a name="output_db_instance_address"></a> [db\_instance\_address](#output\_db\_instance\_address) | Hostname of the RDS instance (without port). |
 | <a name="output_db_instance_arn"></a> [db\_instance\_arn](#output\_db\_instance\_arn) | ARN of the RDS instance. |
 | <a name="output_db_instance_endpoint"></a> [db\_instance\_endpoint](#output\_db\_instance\_endpoint) | Connection endpoint in host:port form. |
-| <a name="output_db_instance_id"></a> [db\_instance\_id](#output\_db\_instance\_id) | RDS instance identifier (e.g. "devotica-prod-payments"). |
+| <a name="output_db_instance_id"></a> [db\_instance\_id](#output\_db\_instance\_id) | RDS instance identifier (e.g. "example-prod-payments"). |
 | <a name="output_db_instance_name"></a> [db\_instance\_name](#output\_db\_instance\_name) | Name of the initial database created. Empty string when var.db\_name was unset. |
 | <a name="output_db_instance_port"></a> [db\_instance\_port](#output\_db\_instance\_port) | Port the RDS instance listens on. |
 | <a name="output_db_instance_resource_id"></a> [db\_instance\_resource\_id](#output\_db\_instance\_resource\_id) | Immutable RDS resource ID (dbi-...). Used in IAM database-auth policy conditions and in CloudWatch resource ARNs. |

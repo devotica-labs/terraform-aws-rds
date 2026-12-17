@@ -82,8 +82,8 @@ variable "kms_key_arn" {
   description = "ARN of the KMS key used to encrypt storage. Required — no plaintext RDS in fintech. Typically the output of devotica-labs/terraform-aws-kms."
   type        = string
   validation {
-    condition     = can(regex("^arn:aws:kms:", var.kms_key_arn))
-    error_message = "kms_key_arn must be a valid KMS key ARN."
+    condition     = can(regex("^arn:aws[a-z-]*:kms:", var.kms_key_arn))
+    error_message = "kms_key_arn must be a KMS key ARN (arn:<partition>:kms:...), e.g. arn:aws:kms:<region>:111122223333:key/<key-id>."
   }
 }
 
@@ -288,8 +288,22 @@ variable "create_parameter_group" {
 
 variable "parameter_group_name" {
   type        = string
-  description = "Name of an existing parameter group to attach. Used only when create_parameter_group = false. It must enforce TLS; the module cannot verify that."
+  description = "Name of an existing parameter group to attach. Used only when create_parameter_group = false, and then required. It must enforce TLS; the module cannot verify that."
   default     = null
+
+  # Without a managed or named group the instance falls back to the AWS default
+  # parameter group, which does not enforce TLS.
+  validation {
+    condition     = var.create_parameter_group || try(length(trimspace(var.parameter_group_name)) > 0, false)
+    error_message = <<-EOT
+      TLS enforcement gap: create_parameter_group is false and no parameter_group_name
+      is set, so the instance would use the AWS default parameter group, which does
+      NOT enforce TLS (rds.force_ssl / require_secure_transport). This violates
+      PCI-DSS 4.2.1 and RBI CSF transit encryption.
+      Set create_parameter_group = true (the default), or set parameter_group_name
+      to an existing parameter group that enforces TLS.
+    EOT
+  }
 }
 
 variable "parameter_group_family" {
@@ -358,7 +372,14 @@ variable "replica_availability_zones" {
 # ---------------------------------------------------------------------------
 
 variable "tags" {
-  description = "Additional tags merged onto every taggable resource."
+  description = "Additional tags merged onto every taggable resource. Must include `Environment` set to `dev`, `stage` or `prod`."
   type        = map(string)
   default     = {}
+
+  validation {
+    # A missing tag looks up as null; coalesce turns it into a value that fails the
+    # check (contains() refuses a null argument outright).
+    condition     = contains(["dev", "stage", "prod"], coalesce(lookup(var.tags, "Environment", null), "<missing>"))
+    error_message = "tags must include Environment set to \"dev\", \"stage\" or \"prod\" (for example tags = { Environment = \"prod\" })."
+  }
 }

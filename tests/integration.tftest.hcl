@@ -2,15 +2,19 @@
 # Requires real AWS credentials AND pre-existing networking (subnet group + SG).
 # Triggered via workflow_dispatch on integration.yml.
 #
+# The region comes from the AWS_REGION environment variable. kms_key_arn,
+# db_subnet_group_name and vpc_security_group_ids come from TF_VAR_*
+# (integration.yml); they are deliberately not set here, because file-level
+# values override TF_VAR_*. The master password is AWS-managed by default, so
+# nothing has to be generated.
+#
 # Run manually:
-#   terraform test -filter=tests/integration.tftest.hcl \
-#     -var=db_subnet_group_name=existing-test-subnet-group \
-#     -var=vpc_security_group_ids='["sg-existing"]' \
-#     -var=kms_key_arn=arn:aws:kms:...
+#   AWS_REGION=<region> TF_VAR_kms_key_arn=<kms-key-arn> \
+#   TF_VAR_db_subnet_group_name=<subnet-group> \
+#   TF_VAR_vpc_security_group_ids='["<sg-id>"]' \
+#   terraform test -filter=tests/integration.tftest.hcl
 
-provider "aws" {
-  region = "ap-south-1"
-}
+provider "aws" {}
 
 variables {
   identifier     = "integ-test-rds"
@@ -21,16 +25,13 @@ variables {
   allocated_storage     = 20
   max_allocated_storage = 50
 
-  # Caller must supply these — no defaults that would create infra
-  # incidental to this test.
-  kms_key_arn            = ""
-  db_subnet_group_name   = ""
-  vpc_security_group_ids = []
-
   # Faster destroy for the integration test
   skip_final_snapshot = true
 
-  tags = { Environment = "integration-test", Ephemeral = "true" }
+  # The test database is ephemeral: deletion protection would block the final destroy.
+  deletion_protection = false
+
+  tags = { Environment = "dev", Ephemeral = "true" }
 }
 
 run "apply_and_assert" {
@@ -49,7 +50,7 @@ run "apply_and_assert" {
     error_message = "IAM database auth must be on."
   }
   assert {
-    condition     = aws_db_instance.this.deletion_protection == true
-    error_message = "deletion_protection must be on by default."
+    condition     = aws_db_instance.this.deletion_protection == false
+    error_message = "deletion_protection must be wired through (the ephemeral test database sets it to false)."
   }
 }

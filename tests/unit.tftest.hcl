@@ -14,10 +14,10 @@ variables {
   engine_version         = "16.4"
   parameter_group_family = "postgres16"
   instance_class         = "db.t4g.medium"
-  kms_key_arn            = "arn:aws:kms:ap-south-1:123456789012:key/12345678-1234-1234-1234-123456789012"
+  kms_key_arn            = "arn:aws:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
   db_subnet_group_name   = "test-subnet-group"
   vpc_security_group_ids = ["sg-1234567890abcdef0"]
-  tags                   = { Environment = "unit-test" }
+  tags                   = { Environment = "dev" }
 }
 
 run "instance_planned" {
@@ -201,9 +201,10 @@ run "module_tags_cannot_be_overridden" {
   command = plan
   variables {
     tags = {
-      ManagedBy = "attacker"
-      Module    = "attacker"
-      custom    = "my-value"
+      Environment = "dev"
+      ManagedBy   = "attacker"
+      Module      = "attacker"
+      custom      = "my-value"
     }
   }
   assert {
@@ -231,13 +232,24 @@ run "read_replica_count" {
   }
 }
 
-run "tls_enforcement_check_fires_without_pg" {
+# TLS: without a managed or named parameter group the instance would use the AWS
+# default group (no TLS enforcement); the parameter_group_name validation refuses it.
+run "reject_default_parameter_group" {
   command = plan
   variables {
     create_parameter_group = false
     parameter_group_name   = null
   }
-  expect_failures = [check.tls_enforcement]
+  expect_failures = [var.parameter_group_name]
+}
+
+run "reject_blank_parameter_group_name" {
+  command = plan
+  variables {
+    create_parameter_group = false
+    parameter_group_name   = "  "
+  }
+  expect_failures = [var.parameter_group_name]
 }
 
 # ---------------------------------------------------------------------------
@@ -311,7 +323,7 @@ run "replicas_inherit_primary_settings" {
   variables {
     replica_count              = 2
     replica_instance_class     = "db.t4g.large"
-    replica_availability_zones = ["ap-south-1a", "ap-south-1b"]
+    replica_availability_zones = ["example-az-a", "example-az-b"]
   }
   assert {
     condition     = aws_db_instance.replica[0].identifier == "unit-test-db-replica-1" && aws_db_instance.replica[1].identifier == "unit-test-db-replica-2"
@@ -326,7 +338,7 @@ run "replicas_inherit_primary_settings" {
     error_message = "Replicas must be encrypted with the workload key and private."
   }
   assert {
-    condition     = aws_db_instance.replica[1].availability_zone == "ap-south-1b" && aws_db_instance.replica[0].instance_class == "db.t4g.large"
+    condition     = aws_db_instance.replica[1].availability_zone == "example-az-b" && aws_db_instance.replica[0].instance_class == "db.t4g.large"
     error_message = "Replica AZs and instance class must come from the replica_* inputs."
   }
   assert {
@@ -339,7 +351,7 @@ run "replica_az_count_must_match" {
   command = plan
   variables {
     replica_count              = 2
-    replica_availability_zones = ["ap-south-1a"]
+    replica_availability_zones = ["example-az-a"]
   }
   expect_failures = [var.replica_availability_zones]
 }
@@ -350,4 +362,131 @@ run "replica_count_upper_bound" {
     replica_count = 6
   }
   expect_failures = [var.replica_count]
+}
+
+# ---------------------------------------------------------------------------
+# kms_key_arn — any AWS partition
+# ---------------------------------------------------------------------------
+run "kms_key_arn_aws_partition_allowed" {
+  command = plan
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == var.kms_key_arn
+    error_message = "An arn:aws:kms: key must be accepted."
+  }
+}
+
+run "kms_key_arn_gov_partition_allowed" {
+  command = plan
+  variables {
+    kms_key_arn = "arn:aws-us-gov:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
+  }
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == "arn:aws-us-gov:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
+    error_message = "An arn:aws-us-gov:kms: key must be accepted."
+  }
+}
+
+run "kms_key_arn_cn_partition_allowed" {
+  command = plan
+  variables {
+    kms_key_arn = "arn:aws-cn:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
+  }
+  assert {
+    condition     = aws_db_instance.this.kms_key_id == "arn:aws-cn:kms:xx-example-1:111122223333:key/12345678-1234-1234-1234-123456789012"
+    error_message = "An arn:aws-cn:kms: key must be accepted."
+  }
+}
+
+run "reject_kms_key_arn_other_service" {
+  command = plan
+  variables {
+    kms_key_arn = "arn:aws:iam::111122223333:role/example-role"
+  }
+  expect_failures = [var.kms_key_arn]
+}
+
+run "reject_kms_key_arn_bare_key_id" {
+  command = plan
+  variables {
+    kms_key_arn = "12345678-1234-1234-1234-123456789012"
+  }
+  expect_failures = [var.kms_key_arn]
+}
+
+# ---------------------------------------------------------------------------
+# Environment tag — validation on var.tags
+# ---------------------------------------------------------------------------
+run "reject_environment_production" {
+  command = plan
+  variables {
+    tags = { Environment = "production" }
+  }
+  expect_failures = [var.tags]
+}
+
+run "reject_missing_environment_tag" {
+  command = plan
+  variables {
+    tags = { Project = "example" }
+  }
+  expect_failures = [var.tags]
+}
+
+run "environment_dev_allowed" {
+  command = plan
+  variables {
+    tags = { Environment = "dev" }
+  }
+  assert {
+    condition     = aws_db_instance.this.tags["Environment"] == "dev"
+    error_message = "Environment = dev must be accepted and applied."
+  }
+}
+
+run "environment_stage_allowed" {
+  command = plan
+  variables {
+    tags = { Environment = "stage" }
+  }
+  assert {
+    condition     = aws_db_instance.this.tags["Environment"] == "stage"
+    error_message = "Environment = stage must be accepted and applied."
+  }
+}
+
+run "environment_prod_allowed" {
+  command = plan
+  variables {
+    tags = { Environment = "prod" }
+  }
+  assert {
+    condition     = aws_db_instance.this.tags["Environment"] == "prod"
+    error_message = "Environment = prod must be accepted and applied."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Replicas copy tags to snapshots exactly like the primary (var.copy_tags_to_snapshot)
+# ---------------------------------------------------------------------------
+run "replica_copy_tags_to_snapshot_matches_primary_default" {
+  command = plan
+  variables {
+    replica_count = 1
+  }
+  assert {
+    condition     = aws_db_instance.replica[0].copy_tags_to_snapshot == aws_db_instance.this.copy_tags_to_snapshot && aws_db_instance.this.copy_tags_to_snapshot == true
+    error_message = "A replica must copy tags to snapshots like the primary (default true)."
+  }
+}
+
+run "replica_copy_tags_to_snapshot_matches_primary_when_off" {
+  command = plan
+  variables {
+    replica_count         = 1
+    copy_tags_to_snapshot = false
+  }
+  assert {
+    condition     = aws_db_instance.replica[0].copy_tags_to_snapshot == aws_db_instance.this.copy_tags_to_snapshot && aws_db_instance.this.copy_tags_to_snapshot == false
+    error_message = "A replica must follow copy_tags_to_snapshot = false like the primary."
+  }
 }

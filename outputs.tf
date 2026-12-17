@@ -1,5 +1,5 @@
 output "db_instance_id" {
-  description = "RDS instance identifier (e.g. \"devotica-prod-payments\")."
+  description = "RDS instance identifier (e.g. \"example-prod-payments\")."
   value       = aws_db_instance.this.id
 }
 

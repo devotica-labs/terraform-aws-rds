@@ -55,21 +55,6 @@ resource "aws_db_parameter_group" "this" {
   }
 }
 
-check "tls_enforcement" {
-  assert {
-    condition     = var.create_parameter_group == true || var.parameter_group_name != null
-    error_message = <<-EOT
-      TLS enforcement gap: create_parameter_group is false but no
-      parameter_group_name was provided. The DB instance will use the
-      default parameter group, which does NOT enforce TLS
-      (rds.force_ssl / require_secure_transport).
-      Either set create_parameter_group = true (default) or provide
-      an existing parameter_group_name that enforces SSL.
-      This violates PCI-DSS 4.2.1 and RBI CSF transit encryption.
-    EOT
-  }
-}
-
 # ---------------------------------------------------------------------------
 # Enhanced monitoring IAM role — only created when monitoring_interval > 0.
 # Uses the AWS-managed AmazonRDSEnhancedMonitoringRole policy.
@@ -106,6 +91,8 @@ resource "aws_iam_role_policy_attachment" "enhanced_monitoring" {
 # ---------------------------------------------------------------------------
 
 resource "aws_db_instance" "this" {
+  #checkov:skip=CKV_AWS_118:Enhanced monitoring needs a per-instance IAM role and has a cost; optional via monitoring_interval; Performance Insights is on by default.
+  #checkov:skip=CKV_AWS_129:Log export types differ per engine (MySQL audit needs an option group); a per-engine default is tracked as a follow-up.
   identifier = var.identifier
 
   # Engine
@@ -185,7 +172,7 @@ resource "aws_db_instance" "this" {
 #
 # Inherited from the primary's inputs: encryption (always on, same KMS key),
 # parameter group, subnet group, security groups, maintenance settings,
-# enhanced monitoring and Performance Insights.
+# copy_tags_to_snapshot, enhanced monitoring and Performance Insights.
 #
 # Not set (the source is authoritative for replicas): engine, engine_version,
 # credentials, db_name, port, storage sizing. The module manages no subnet
@@ -216,6 +203,7 @@ resource "aws_db_instance" "replica" {
   maintenance_window         = var.maintenance_window
   backup_retention_period    = 0
   skip_final_snapshot        = true
+  copy_tags_to_snapshot      = var.copy_tags_to_snapshot # same source as the primary
   deletion_protection        = var.deletion_protection
   apply_immediately          = var.apply_immediately
 

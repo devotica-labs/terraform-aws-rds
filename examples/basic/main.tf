@@ -28,7 +28,7 @@ module "rds" {
 
   # KMS key for storage encryption — required. Typically from
   # devotica-labs/terraform-aws-kms.
-  kms_key_arn = "arn:aws:kms:ap-south-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+  kms_key_arn = "arn:aws:kms:ap-south-1:111122223333:key/00000000-0000-0000-0000-000000000000"
 
   # Networking — caller-supplied. Subnet group must span at least two AZs.
   db_subnet_group_name   = "my-vpc-private-db"
@@ -41,9 +41,9 @@ module "rds" {
   # master password.
 
   tags = {
-    Environment = "example"
+    Environment = "dev"
     Project     = "terraform-aws-rds"
-    Owner       = "platform@devotica.com"
+    Owner       = "platform@example.com"
     CostCenter  = "PLATFORM-OSS"
     ManagedBy   = "Terraform"
     Repo        = "https://github.com/devotica-labs/terraform-aws-rds"

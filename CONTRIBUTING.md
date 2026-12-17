@@ -19,7 +19,7 @@ The integration tests need real AWS creds + a pre-existing subnet group and secu
 
 ```bash
 terraform test -filter=tests/integration.tftest.hcl \
-  -var=kms_key_arn=arn:aws:kms:ap-south-1:111122223333:key/... \
+  -var=kms_key_arn=arn:aws:kms:<region>:111122223333:key/... \
   -var=db_subnet_group_name=test-subnet-group \
   -var='vpc_security_group_ids=["sg-12345"]'
 ```

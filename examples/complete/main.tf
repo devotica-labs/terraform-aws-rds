@@ -18,7 +18,7 @@ provider "aws" {
 module "rds" {
   source = "../.."
 
-  identifier     = "devotica-prod-payments"
+  identifier     = "example-prod-payments"
   engine         = "postgres"
   engine_version = "16.4"
   instance_class = "db.m7g.large"
@@ -42,7 +42,7 @@ module "rds" {
   username = "payments_admin"
 
   # Networking
-  db_subnet_group_name   = "devotica-prod-private-db"
+  db_subnet_group_name   = "example-prod-private-db"
   vpc_security_group_ids = ["sg-0aaaaaaaaaaaaaaaa", "sg-0bbbbbbbbbbbbbbbb"]
   port                   = 5432
 
@@ -84,7 +84,7 @@ module "rds" {
   tags = {
     Environment = "prod"
     Project     = "payments"
-    Owner       = "data-platform@devotica.com"
+    Owner       = "data-platform@example.com"
     CostCenter  = "PAYMENTS"
     ManagedBy   = "Terraform"
     Repo        = "https://github.com/devotica-labs/terraform-aws-rds"

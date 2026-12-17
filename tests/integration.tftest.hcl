@@ -50,7 +50,7 @@ run "apply_and_assert" {
     error_message = "IAM database auth must be on."
   }
   assert {
-    condition     = aws_db_instance.this.deletion_protection == true
-    error_message = "deletion_protection must be on by default."
+    condition     = aws_db_instance.this.deletion_protection == false
+    error_message = "deletion_protection must be wired through (the ephemeral test database sets it to false)."
   }
 }

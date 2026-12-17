@@ -6,6 +6,9 @@ on:
       confirm:
         description: "Type 'run' to create real AWS resources (DB instance!)."
         required: true
+      aws_region:
+        description: "AWS region to run the test in."
+        required: true
       kms_key_arn:
         description: "KMS key ARN for storage encryption."
         required: true
@@ -34,7 +37,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
-          aws-region: ap-south-1
+          aws-region: ${{ inputs.aws_region }}
       - run: terraform init
       - name: terraform test (integration)
         env:

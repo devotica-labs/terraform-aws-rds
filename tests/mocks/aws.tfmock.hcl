@@ -11,16 +11,16 @@ mock_resource "aws_db_subnet_group" {
 mock_resource "aws_db_parameter_group" {
   defaults = {
     id  = "mock-pg"
-    arn = "arn:aws:rds:ap-south-1:111122223333:pg:mock-pg"
+    arn = "arn:aws:rds:xx-example-1:111122223333:pg:mock-pg"
   }
 }
 mock_resource "aws_db_instance" {
   defaults = {
     id                    = "mock-db"
-    arn                   = "arn:aws:rds:ap-south-1:111122223333:db:mock-db"
-    address               = "mock-db.c1234567890.ap-south-1.rds.amazonaws.com"
-    endpoint              = "mock-db.c1234567890.ap-south-1.rds.amazonaws.com:5432"
-    hosted_zone_id        = "Z2R2ITUGPM61AM"
+    arn                   = "arn:aws:rds:xx-example-1:111122223333:db:mock-db"
+    address               = "mock-db.c1234567890.xx-example-1.rds.amazonaws.com"
+    endpoint              = "mock-db.c1234567890.xx-example-1.rds.amazonaws.com:5432"
+    hosted_zone_id        = "ZEXAMPLE0000000"
     resource_id           = "db-MOCKMOCKMOCKMOCK"
     status                = "available"
     engine_version_actual = "16.4"

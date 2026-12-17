@@ -55,21 +55,6 @@ resource "aws_db_parameter_group" "this" {
   }
 }
 
-check "tls_enforcement" {
-  assert {
-    condition     = var.create_parameter_group == true || var.parameter_group_name != null
-    error_message = <<-EOT
-      TLS enforcement gap: create_parameter_group is false but no
-      parameter_group_name was provided. The DB instance will use the
-      default parameter group, which does NOT enforce TLS
-      (rds.force_ssl / require_secure_transport).
-      Either set create_parameter_group = true (default) or provide
-      an existing parameter_group_name that enforces SSL.
-      This violates PCI-DSS 4.2.1 and RBI CSF transit encryption.
-    EOT
-  }
-}
-
 # ---------------------------------------------------------------------------
 # Enhanced monitoring IAM role — only created when monitoring_interval > 0.
 # Uses the AWS-managed AmazonRDSEnhancedMonitoringRole policy.

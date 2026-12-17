@@ -41,7 +41,7 @@ module "rds" {
   # master password.
 
   tags = {
-    Environment = "example"
+    Environment = "dev"
     Project     = "terraform-aws-rds"
     Owner       = "platform@devotica.com"
     CostCenter  = "PLATFORM-OSS"

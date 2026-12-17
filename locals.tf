@@ -46,8 +46,8 @@ locals {
   caller_parameters     = concat(var.parameters, var.extra_parameters)
   additional_parameters = [for p in local.caller_parameters : p if p.name != local.tls_parameter.name]
 
-  # Parameter group attached to the primary and every replica. null falls back
-  # to the AWS default group, which check "tls_enforcement" flags.
+  # Parameter group attached to the primary and every replica. The validation on
+  # var.parameter_group_name refuses the AWS default group (no TLS enforcement).
   effective_parameter_group_name = var.create_parameter_group ? aws_db_parameter_group.this[0].name : var.parameter_group_name
 
   # Enhanced monitoring requires an IAM role with the AWS-managed

@@ -82,7 +82,7 @@ module "rds" {
   ]
 
   tags = {
-    Environment = "production"
+    Environment = "prod"
     Project     = "payments"
     Owner       = "data-platform@devotica.com"
     CostCenter  = "PAYMENTS"

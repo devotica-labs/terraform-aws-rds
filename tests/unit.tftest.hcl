@@ -464,3 +464,29 @@ run "environment_prod_allowed" {
     error_message = "Environment = prod must be accepted and applied."
   }
 }
+
+# ---------------------------------------------------------------------------
+# Replicas copy tags to snapshots exactly like the primary (var.copy_tags_to_snapshot)
+# ---------------------------------------------------------------------------
+run "replica_copy_tags_to_snapshot_matches_primary_default" {
+  command = plan
+  variables {
+    replica_count = 1
+  }
+  assert {
+    condition     = aws_db_instance.replica[0].copy_tags_to_snapshot == aws_db_instance.this.copy_tags_to_snapshot && aws_db_instance.this.copy_tags_to_snapshot == true
+    error_message = "A replica must copy tags to snapshots like the primary (default true)."
+  }
+}
+
+run "replica_copy_tags_to_snapshot_matches_primary_when_off" {
+  command = plan
+  variables {
+    replica_count         = 1
+    copy_tags_to_snapshot = false
+  }
+  assert {
+    condition     = aws_db_instance.replica[0].copy_tags_to_snapshot == aws_db_instance.this.copy_tags_to_snapshot && aws_db_instance.this.copy_tags_to_snapshot == false
+    error_message = "A replica must follow copy_tags_to_snapshot = false like the primary."
+  }
+}

@@ -170,7 +170,7 @@ resource "aws_db_instance" "this" {
 #
 # Inherited from the primary's inputs: encryption (always on, same KMS key),
 # parameter group, subnet group, security groups, maintenance settings,
-# enhanced monitoring and Performance Insights.
+# copy_tags_to_snapshot, enhanced monitoring and Performance Insights.
 #
 # Not set (the source is authoritative for replicas): engine, engine_version,
 # credentials, db_name, port, storage sizing. The module manages no subnet
@@ -201,6 +201,7 @@ resource "aws_db_instance" "replica" {
   maintenance_window         = var.maintenance_window
   backup_retention_period    = 0
   skip_final_snapshot        = true
+  copy_tags_to_snapshot      = var.copy_tags_to_snapshot # same source as the primary
   deletion_protection        = var.deletion_protection
   apply_immediately          = var.apply_immediately
 

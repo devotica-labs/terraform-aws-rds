@@ -8,6 +8,32 @@ Releases are cut automatically by `release-please` on merge to `main`,
 driven by Conventional Commit prefixes (`feat:` → minor, `fix:`/`docs:`/`chore:` → patch,
 `feat!:` or `BREAKING CHANGE:` footer → major).
 
+## [0.2.0](https://github.com/devotica-labs/terraform-aws-rds/compare/v0.1.1...v0.2.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* callers that set create_parameter_group = false must also set parameter_group_name to an existing parameter group that enforces TLS; plan now fails instead of warning. tags must include Environment set to "dev", "stage" or "prod" ("production" becomes "prod", "example" becomes "dev"); a missing Environment tag fails plan.
+
+### Features
+
+* enforce TLS parameter group and Environment tag; accept KMS ARNs in any partition ([b5a7b20](https://github.com/devotica-labs/terraform-aws-rds/commit/b5a7b20f1e060d1d407855f612bfd9f889034f56))
+* **rds:** enterprise-grade security hardening v1.1.0 ([171051b](https://github.com/devotica-labs/terraform-aws-rds/commit/171051bea82df8ca315e0b5acda88ac008e0121a))
+
+
+### Bug Fixes
+
+* copy tags to snapshots on replicas like the primary ([f4512ea](https://github.com/devotica-labs/terraform-aws-rds/commit/f4512ea9c8dd127868baabbda1066cfa742fe72d))
+* make the RDS policy correct on real plan JSON; add the Environment rule ([8b573c4](https://github.com/devotica-labs/terraform-aws-rds/commit/8b573c4f40b91a59e0eb49ec83e39aa7c5c5bb54))
+
+
+### Miscellaneous Chores
+
+* release as 0.2.0 ([6c175f7](https://github.com/devotica-labs/terraform-aws-rds/commit/6c175f79d7204c0b1ab0dc8ec2bb0bdd7dab5c72))
+* release as 0.2.0 ([e70cf55](https://github.com/devotica-labs/terraform-aws-rds/commit/e70cf55ed1ec71c1f10f680f0c277eec316a2b4d))
+* release as 0.2.0 ([61d9464](https://github.com/devotica-labs/terraform-aws-rds/commit/61d946407780439195bce1c64ee3cac2901cce30))
+* set release version ([007ae9a](https://github.com/devotica-labs/terraform-aws-rds/commit/007ae9ad8033acb29efc9989ff01a770ddc0f0c7))
+
 ## [0.1.1](https://github.com/devotica-labs/terraform-aws-rds/compare/v0.1.0...v0.1.1) (2026-06-17)
 
 
